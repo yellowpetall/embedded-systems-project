@@ -2,15 +2,16 @@ import RPi.GPIO as GPIO
 import time
 import os
 import fcntl
+from collections import deque
 
 # =====================================================================
-# 1. KONFİGÜRASYON VE PIN TANIMLARI
+# 1. KONFÝGÜRASYON, PIN TANIMLARI VE GRAF MODELÝ
 # =====================================================================
 
 GPIO.setmode(GPIO.BCM)
 GPIO.setwarnings(False)
 
-# I2C LCD Ayarları (0x27 çalışmazsa 0x3f yapın)
+# I2C LCD Ayarlarý (0x27 çalýþmazsa 0x3f yapýn)
 I2C_ADDR = 0x27
 I2C_BUS = 1
 I2C_SLAVE = 0x0703
@@ -22,61 +23,68 @@ LCD_LINE_2 = 0xC0
 LCD_BACKLIGHT = 0x08
 ENABLE = 0b00000100
 
-# Kapı Sensörü ve Servo Pinleri
-GATE_TRIG_PIN = 23   # Fiziksel Pin 16
-GATE_ECHO_PIN = 24   # Fiziksel Pin 18
-SERVO_PIN = 18       # Fiziksel Pin 12
+# Kapý Sensörü ve Servo Pinleri
+GATE_TRIG_PIN = 23       # Fiziksel Pin 16
+GATE_ECHO_PIN = 24       # Fiziksel Pin 18
+SERVO_PIN = 18           # Fiziksel Pin 12
 
 # Park Sensörleri Ortak Trigger Pini
-PARK_SHARED_TRIG = 25  # Fiziksel Pin 22
+PARK_SHARED_TRIG = 25    # Fiziksel Pin 22
 
-# Ölçeklenebilir Park Yerleri Listesi (4 Yeşil + 4 Kırmızı LED)
-# Yeni park yeri eklemek için bu listeye yeni bir sözlük eklemeniz yeterlidir.
-parking_spots = [
-    {
-        "id": "SOL_1",
-        "distance": 1,         # Kapıya en yakın sol alt park yeri
-        "echo_pin": 17,        # Fiziksel Pin 11
-        "red_led_pin": 4,      # Fiziksel Pin 7
-        "green_led_pin": 5,    # Fiziksel Pin 29 (SOL_1 önündeki yeşil LED)
+# Park Yerleri Donaným Tanýmlarý
+parking_spots = {
+    "SOL_1": {
+        "echo_pin": 17,           # Fiziksel Pin 11
+        "red_led_pin": 4,         # Fiziksel Pin 7
+        "green_led_pin": 5,       # Fiziksel Pin 29
         "is_occupied": False,
-        "detect_start_time": None
+        "detect_start_time": None,
+        "exit_start_time": None
     },
-    {
-        "id": "SAG_1",
-        "distance": 2,         # Sağ alt park yeri
-        "echo_pin": 27,        # Fiziksel Pin 13
-        "red_led_pin": 14,     # Fiziksel Pin 8
-        "green_led_pin": 6,    # Fiziksel Pin 31 (SAG_1 önündeki yeşil LED)
+    "SAG_1": {
+        "echo_pin": 27,           # Fiziksel Pin 13
+        "red_led_pin": 14,        # Fiziksel Pin 8
+        "green_led_pin": 6,       # Fiziksel Pin 31
         "is_occupied": False,
-        "detect_start_time": None
+        "detect_start_time": None,
+        "exit_start_time": None
     },
-    {
-        "id": "SOL_2",
-        "distance": 3,         # Sol üst park yeri
-        "echo_pin": 22,        # Fiziksel Pin 15
-        "red_led_pin": 15,     # Fiziksel Pin 10
-        "green_led_pin": 13,   # Fiziksel Pin 33 (SOL_2 önündeki yeşil LED)
+    "SOL_2": {
+        "echo_pin": 22,           # Fiziksel Pin 15
+        "red_led_pin": 15,        # Fiziksel Pin 10
+        "green_led_pin": 13,      # Fiziksel Pin 33
         "is_occupied": False,
-        "detect_start_time": None
+        "detect_start_time": None,
+        "exit_start_time": None
     },
-    {
-        "id": "SAG_2",
-        "distance": 4,         # Sağ üst park yeri
-        "echo_pin": 10,        # Fiziksel Pin 19
-        "red_led_pin": 12,     # Fiziksel Pin 32
-        "green_led_pin": 19,   # Fiziksel Pin 35 (SAG_2 önündeki yeşil LED)
+    "SAG_2": {
+        "echo_pin": 16,           # Fiziksel Pin 36 (Güncellendi)
+        "red_led_pin": 12,        # Fiziksel Pin 32
+        "green_led_pin": 19,      # Fiziksel Pin 35
         "is_occupied": False,
-        "detect_start_time": None
+        "detect_start_time": None,
+        "exit_start_time": None
     }
-]
+}
 
-# Eşik Değerleri
-GATE_DETECT_DISTANCE_CM = 12.0   # Kapıda araç algılama mesafesi
-SPOT_OCCUPIED_DIST_CM = 10.0     # Park yerinde araç var sayılma mesafesi
-PARK_CONFIRM_SECONDS = 5.0       # Park edildi sayılması için gereken bekleme süresi
+# Otopark Topolojisi (Yönlü Graf / Komþuluk Listesi)
+PARKING_GRAPH = {
+    "GATE":  ["SOL_1", "SAG_1"],
+    "SOL_1": ["SOL_2"],
+    "SAG_1": ["SAG_2"],
+    "SOL_2": [],
+    "SAG_2": []
+}
 
-# Durum Değişkenleri
+# Eþik ve Zamanlama Deðerleri
+MAX_SENSOR_RANGE_CM = 7.0       # Sensörlerin maksimum okuma sýnýrý
+MIN_SENSOR_RANGE_CM = 0.5       # 2 cm kör nokta dalgalanmalarýný tolere eden alt sýnýr
+GATE_DETECT_DISTANCE_CM = 5.0   # Kapýda araç algýlama mesafesi (maks 5 cm)
+SPOT_OCCUPIED_DIST_CM = 6.0     # Park yerinde araç var sayýlma mesafesi
+PARK_CONFIRM_SECONDS = 5.0      # Park edildi sayýlmasý için bekleme süresi
+EXIT_CONFIRM_SECONDS = 2.0      # Anlýk hatalý okumalarý önleyen çýkýþ onay süresi
+
+# Durum Deðiþkenleri
 gate_is_open = False
 guiding_spot_id = None
 last_lcd_text = ("", "")
@@ -84,7 +92,7 @@ i2c_fd = None
 
 
 # =====================================================================
-# 2. PAKETSİZ I2C LCD FONKSİYONLARI
+# 2. PAKETSÝZ I2C LCD FONKSÝYONLARI
 # =====================================================================
 
 def i2c_write_byte(data):
@@ -136,19 +144,40 @@ def update_lcd(line1, line2):
 
 
 # =====================================================================
-# 3. DONANIM VE ALGORİTMA FONKSİYONLARI
+# 3. ALGORÝTMÝK EN KISA YOL BULMA (BFS) VE DONANIM FONKSÝYONLARI
 # =====================================================================
+
+def find_nearest_spot_bfs(start_node="GATE"):
+    """
+    Breadth-First Search (BFS) ile kapýya en yakýn boþ park yerini
+    ve o yere giden en kýsa LED güzergahýný dinamik olarak hesaplar.
+    """
+    queue = deque([(start_node, [])])
+    visited = {start_node}
+
+    while queue:
+        current_node, path = queue.popleft()
+
+        if current_node in parking_spots and not parking_spots[current_node]["is_occupied"]:
+            return current_node, path
+
+        for neighbor in PARKING_GRAPH.get(current_node, []):
+            if neighbor not in visited:
+                visited.add(neighbor)
+                queue.append((neighbor, path + [neighbor]))
+
+    return None, []
+
 
 def setup_hardware():
     lcd_init()
-
     GPIO.setup(GATE_TRIG_PIN, GPIO.OUT)
     GPIO.setup(GATE_ECHO_PIN, GPIO.IN)
     GPIO.setup(PARK_SHARED_TRIG, GPIO.OUT)
     GPIO.output(GATE_TRIG_PIN, GPIO.LOW)
     GPIO.output(PARK_SHARED_TRIG, GPIO.LOW)
 
-    for spot in parking_spots:
+    for spot in parking_spots.values():
         GPIO.setup(spot["echo_pin"], GPIO.IN)
         GPIO.setup(spot["red_led_pin"], GPIO.OUT)
         GPIO.setup(spot["green_led_pin"], GPIO.OUT)
@@ -166,7 +195,7 @@ def measure_distance(trig_pin, echo_pin):
     time.sleep(0.00001)
     GPIO.output(trig_pin, GPIO.LOW)
 
-    timeout = time.time() + 0.04
+    timeout = time.time() + 0.02
     pulse_start = time.time()
     while GPIO.input(echo_pin) == 0:
         pulse_start = time.time()
@@ -179,8 +208,10 @@ def measure_distance(trig_pin, echo_pin):
         if pulse_end > timeout:
             return 999.0
 
-    distance = (pulse_end - pulse_start) * 17150
-    return round(distance, 2)
+    distance = round((pulse_end - pulse_start) * 17150, 2)
+    if distance > MAX_SENSOR_RANGE_CM:
+        return 999.0
+    return distance
 
 
 def set_servo_angle(servo, angle):
@@ -197,7 +228,7 @@ def open_gate(servo):
     if not gate_is_open:
         set_servo_angle(servo, 90)
         gate_is_open = True
-        print("[KAPI] Açıldı.")
+        print("[KAPI] Açýldý.")
 
 
 def close_gate(servo):
@@ -205,60 +236,50 @@ def close_gate(servo):
     if gate_is_open:
         set_servo_angle(servo, 0)
         gate_is_open = False
-        print("[KAPI] Kapandı.")
+        print("[KAPI] Kapandý.")
 
 
 def turn_off_all_green_leds():
-    for spot in parking_spots:
+    for spot in parking_spots.values():
         GPIO.output(spot["green_led_pin"], GPIO.LOW)
 
 
-def guide_to_spot(spot):
-    """Sadece hedef park yerinin önündeki yeşil LED'i yakar."""
+def animate_path(led_path):
+    """BFS'in ürettiði güzergah üzerindeki yeþil LED'leri sýrayla yakar."""
     turn_off_all_green_leds()
-    GPIO.output(spot["green_led_pin"], GPIO.HIGH)
-    print(f"[YONLENDIRME] {spot['id']} önündeki yeşil LED yakıldı.")
+    for spot_id in led_path:
+        GPIO.output(parking_spots[spot_id]["green_led_pin"], GPIO.HIGH)
+        time.sleep(0.25)
+    print(f"[BFS ROTA] {' -> '.join(led_path)}")
 
 
-def update_spot_status(spot, current_distance):
+def update_spot_status(spot_id, spot, current_distance):
     status_changed = False
-    car_present = (0 < current_distance <= SPOT_OCCUPIED_DIST_CM)
+    car_present = (MIN_SENSOR_RANGE_CM <= current_distance <= SPOT_OCCUPIED_DIST_CM)
 
     if car_present:
+        spot["exit_start_time"] = None
         if not spot["is_occupied"]:
             if spot["detect_start_time"] is None:
                 spot["detect_start_time"] = time.time()
             elif (time.time() - spot["detect_start_time"]) >= PARK_CONFIRM_SECONDS:
                 spot["is_occupied"] = True
-                GPIO.output(spot["green_led_pin"], GPIO.LOW)  # Yeşil söner
-                GPIO.output(spot["red_led_pin"], GPIO.HIGH)   # Kırmızı yanar
+                GPIO.output(spot["red_led_pin"], GPIO.HIGH)
                 status_changed = True
-                print(f"[{spot['id']}] Araç park etti. Yeşil söndü, Kırmızı yandı.")
+                print(f"[{spot_id}] Araç park etti. Kýrmýzý LED aktif.")
     else:
         spot["detect_start_time"] = None
         if spot["is_occupied"]:
-            spot["is_occupied"] = False
-            GPIO.output(spot["red_led_pin"], GPIO.LOW)
-            status_changed = True
-            print(f"[{spot['id']}] Araç çıkış yaptı. Park yeri boşaldı.")
+            if spot["exit_start_time"] is None:
+                spot["exit_start_time"] = time.time()
+            elif (time.time() - spot["exit_start_time"]) >= EXIT_CONFIRM_SECONDS:
+                spot["is_occupied"] = False
+                spot["exit_start_time"] = None
+                GPIO.output(spot["red_led_pin"], GPIO.LOW)
+                status_changed = True
+                print(f"[{spot_id}] Araç çýkýþ yaptý. Park yeri boþaldý.")
 
     return status_changed
-
-
-def get_occupancy_stats():
-    total = len(parking_spots)
-    occupied = sum(1 for spot in parking_spots if spot["is_occupied"])
-    ratio = int((occupied / total) * 100) if total > 0 else 0
-    return occupied, total, ratio
-
-
-def find_nearest_available_spot():
-    nearest_spot = None
-    for spot in parking_spots:
-        if not spot["is_occupied"]:
-            if nearest_spot is None or spot["distance"] < nearest_spot["distance"]:
-                nearest_spot = spot
-    return nearest_spot
 
 
 # =====================================================================
@@ -267,40 +288,42 @@ def find_nearest_available_spot():
 
 servo = setup_hardware()
 set_servo_angle(servo, 0)
-print("Akıllı Otopark Sistemi Başlatıldı...")
+print("BFS Tabanlý Akýllý Otopark Sistemi Baþlatýldý...")
 
 try:
     while True:
-        # 1. Park yerlerini kontrol et
-        for spot in parking_spots:
+        # 1. Sensörleri tara ve durumlarý debounce ile güncelle
+        for spot_id, spot in parking_spots.items():
             dist = measure_distance(PARK_SHARED_TRIG, spot["echo_pin"])
-            changed = update_spot_status(spot, dist)
-            time.sleep(0.02)
+            changed = update_spot_status(spot_id, spot, dist)
+            time.sleep(0.03)
 
-            if changed and spot["is_occupied"] and guiding_spot_id == spot["id"]:
+            if changed and spot["is_occupied"] and guiding_spot_id == spot_id:
                 turn_off_all_green_leds()
                 guiding_spot_id = None
 
         # 2. Doluluk istatistiklerini hesapla
-        occupied, total, ratio = get_occupancy_stats()
+        total = len(parking_spots)
+        occupied = sum(1 for s in parking_spots.values() if s["is_occupied"])
+        ratio = int((occupied / total) * 100) if total > 0 else 0
         is_full = (occupied == total)
 
-        # 3. Kapı sensörünü kontrol et
+        # 3. Kapý sensörünü kontrol et
         gate_dist = measure_distance(GATE_TRIG_PIN, GATE_ECHO_PIN)
-        car_at_gate = (0 < gate_dist <= GATE_DETECT_DISTANCE_CM)
+        car_at_gate = (MIN_SENSOR_RANGE_CM <= gate_dist <= GATE_DETECT_DISTANCE_CM)
 
         if car_at_gate:
             if is_full:
                 update_lcd("OTOPARK DOLU!", f"Doluluk: %{ratio}")
                 close_gate(servo)
             else:
-                nearest_spot = find_nearest_available_spot()
-                update_lcd("HOSGELDINIZ!", f"Yer: {nearest_spot['id']}")
+                target_id, shortest_path = find_nearest_spot_bfs("GATE")
+                update_lcd("HOSGELDINIZ!", f"Yer: {target_id}")
                 open_gate(servo)
 
-                if guiding_spot_id != nearest_spot["id"]:
-                    guiding_spot_id = nearest_spot["id"]
-                    guide_to_spot(nearest_spot)
+                if guiding_spot_id != target_id:
+                    guiding_spot_id = target_id
+                    animate_path(shortest_path)
         else:
             if gate_is_open:
                 time.sleep(1.5)
@@ -314,10 +337,10 @@ try:
         time.sleep(0.1)
 
 except KeyboardInterrupt:
-    print("\nSistem kapatılıyor...")
+    print("\nSistem kapatýlýyor...")
 finally:
     turn_off_all_green_leds()
-    for spot in parking_spots:
+    for spot in parking_spots.values():
         GPIO.output(spot["red_led_pin"], GPIO.LOW)
     servo.stop()
     try:
