@@ -1,2 +1,2 @@
 # embedded-systems-project
-Scalable Smart Parking System built on Raspberry Pi 2 featuring automated gate control, real-time occupancy tracking on an I2C LCD, ultrasonic sensors, and dynamic LED pathfinding.
+Raspberry Pi, HC-SR04 ultrasonik sensörler ve Breadth-First Search (BFS) algoritması kullanarak sürücüleri en yakın boş park yerine LED animasyonlarıyla yönlendiren otonom akıllı otopark sistemi.
