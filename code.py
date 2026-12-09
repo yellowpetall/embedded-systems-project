@@ -149,8 +149,8 @@ def update_lcd(line1, line2):
 
 def find_nearest_spot_bfs(start_node="GATE"):
     """
-    Breadth-First Search (BFS) ile kapýya en yakýn boþ park yerini
-    ve o yere giden en kýsa LED güzergahýný dinamik olarak hesaplar.
+    Breadth-First Search ile kapiya en yakin bos park yerini
+    ve o yere giden en kisa LED güzergahini dinamik olarak hesaplar.
     """
     queue = deque([(start_node, [])])
     visited = {start_node}
@@ -245,7 +245,7 @@ def turn_off_all_green_leds():
 
 
 def animate_path(led_path):
-    """BFS'in ürettiði güzergah üzerindeki yeþil LED'leri sýrayla yakar."""
+    """BFS'in ürettigi güzergah üzerindeki yesil LED'leri sirayla yakar."""
     turn_off_all_green_leds()
     for spot_id in led_path:
         GPIO.output(parking_spots[spot_id]["green_led_pin"], GPIO.HIGH)
