@@ -5,13 +5,13 @@ import fcntl
 from collections import deque
 
 # =====================================================================
-# 1. KONFÝGÜRASYON, PIN TANIMLARI VE GRAF MODELÝ
+# 1. KONFİGÜRASYON, PIN TANIMLARI VE GRAF MODELİ
 # =====================================================================
 
 GPIO.setmode(GPIO.BCM)
 GPIO.setwarnings(False)
 
-# I2C LCD Ayarlarý (0x27 çalýþmazsa 0x3f yapýn)
+# I2C LCD Ayarlarý 
 I2C_ADDR = 0x27
 I2C_BUS = 1
 I2C_SLAVE = 0x0703
@@ -23,7 +23,7 @@ LCD_LINE_2 = 0xC0
 LCD_BACKLIGHT = 0x08
 ENABLE = 0b00000100
 
-# Kapý Sensörü ve Servo Pinleri
+# Kapı Sensörü ve Servo Pinleri
 GATE_TRIG_PIN = 23       # Fiziksel Pin 16
 GATE_ECHO_PIN = 24       # Fiziksel Pin 18
 SERVO_PIN = 18           # Fiziksel Pin 12
@@ -31,7 +31,7 @@ SERVO_PIN = 18           # Fiziksel Pin 12
 # Park Sensörleri Ortak Trigger Pini
 PARK_SHARED_TRIG = 25    # Fiziksel Pin 22
 
-# Park Yerleri Donaným Tanýmlarý
+# Park Yerleri Donanım Tanımları
 parking_spots = {
     "SOL_1": {
         "echo_pin": 17,           # Fiziksel Pin 11
@@ -58,7 +58,7 @@ parking_spots = {
         "exit_start_time": None
     },
     "SAG_2": {
-        "echo_pin": 16,           # Fiziksel Pin 36 (Güncellendi)
+        "echo_pin": 16,           # Fiziksel Pin 36 
         "red_led_pin": 12,        # Fiziksel Pin 32
         "green_led_pin": 19,      # Fiziksel Pin 35
         "is_occupied": False,
@@ -67,7 +67,7 @@ parking_spots = {
     }
 }
 
-# Otopark Topolojisi (Yönlü Graf / Komþuluk Listesi)
+# Otopark Topolojisi (Yönlü Graf)
 PARKING_GRAPH = {
     "GATE":  ["SOL_1", "SAG_1"],
     "SOL_1": ["SOL_2"],
@@ -76,15 +76,15 @@ PARKING_GRAPH = {
     "SAG_2": []
 }
 
-# Eþik ve Zamanlama Deðerleri
-MAX_SENSOR_RANGE_CM = 7.0       # Sensörlerin maksimum okuma sýnýrý
-MIN_SENSOR_RANGE_CM = 0.5       # 2 cm kör nokta dalgalanmalarýný tolere eden alt sýnýr
-GATE_DETECT_DISTANCE_CM = 5.0   # Kapýda araç algýlama mesafesi (maks 5 cm)
-SPOT_OCCUPIED_DIST_CM = 6.0     # Park yerinde araç var sayýlma mesafesi
-PARK_CONFIRM_SECONDS = 5.0      # Park edildi sayýlmasý için bekleme süresi
-EXIT_CONFIRM_SECONDS = 2.0      # Anlýk hatalý okumalarý önleyen çýkýþ onay süresi
+# Eşik ve Zamanlama Değerleri
+MAX_SENSOR_RANGE_CM = 7.0       # Sensörlerin maksimum okuma sınırı
+MIN_SENSOR_RANGE_CM = 0.5       # 2 cm kör nokta dalgalanmalarını tolere eden alt sınır
+GATE_DETECT_DISTANCE_CM = 5.0   # Kapıda araç algılama mesafesi (maks 5 cm)
+SPOT_OCCUPIED_DIST_CM = 6.0     # Park yerinde araç var sayılma mesafesi
+PARK_CONFIRM_SECONDS = 5.0      # Park edildi sayılması için bekleme süresi
+EXIT_CONFIRM_SECONDS = 2.0      # Anlık hatalı okumaları önleyen çıkış onay süresi
 
-# Durum Deðiþkenleri
+# Durum Değişkenleri
 gate_is_open = False
 guiding_spot_id = None
 last_lcd_text = ("", "")
@@ -92,7 +92,7 @@ i2c_fd = None
 
 
 # =====================================================================
-# 2. PAKETSÝZ I2C LCD FONKSÝYONLARI
+# 2. I2C LCD FONKSİYONLARI
 # =====================================================================
 
 def i2c_write_byte(data):
@@ -144,7 +144,7 @@ def update_lcd(line1, line2):
 
 
 # =====================================================================
-# 3. ALGORÝTMÝK EN KISA YOL BULMA (BFS) VE DONANIM FONKSÝYONLARI
+# 3. ALGORİTMİK EN KISA YOL BULMA (BFS) VE DONANIM FONKSİYONLARI
 # =====================================================================
 
 def find_nearest_spot_bfs(start_node="GATE"):
@@ -292,7 +292,7 @@ print("BFS Tabanlý Akýllý Otopark Sistemi Baþlatýldý...")
 
 try:
     while True:
-        # 1. Sensörleri tara ve durumlarý debounce ile güncelle
+        # 1. Sensörleri tara ve durumları debounce ile güncelle
         for spot_id, spot in parking_spots.items():
             dist = measure_distance(PARK_SHARED_TRIG, spot["echo_pin"])
             changed = update_spot_status(spot_id, spot, dist)
@@ -308,7 +308,7 @@ try:
         ratio = int((occupied / total) * 100) if total > 0 else 0
         is_full = (occupied == total)
 
-        # 3. Kapý sensörünü kontrol et
+        # 3. Kapı sensörünü kontrol et
         gate_dist = measure_distance(GATE_TRIG_PIN, GATE_ECHO_PIN)
         car_at_gate = (MIN_SENSOR_RANGE_CM <= gate_dist <= GATE_DETECT_DISTANCE_CM)
 
